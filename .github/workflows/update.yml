@@ -1,29 +1,41 @@
 name: check for black updates
-on: {workflow_dispatch, schedule: [cron: '0 0 * * *']}
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *'
+
 jobs:
   check-for-updates:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     name: check for black updates
     env:
       GITHUB_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
     steps:
-      - uses: actions/checkout@v3
-      - name: setup python
-        uses: actions/setup-python@v2
+      - uses: actions/checkout@v7
         with:
-          python-version: '3.10'
-          architecture: x64
+          persist-credentials: false
+      - name: setup uv
+        uses: astral-sh/setup-uv@v10.4.2
       - id: version
         name: check version
         run: |
-          pip install -U black
-          pip freeze | grep 'black==' >requirements.txt
-          version="$(sed -E 's#black==(.*)#\1#g' ./requirements.txt)"
-          echo "version=$version" >>$GITHUB_OUTPUT
-          echo "message=automatic black update [$version]" >>$GITHUB_OUTPUT
-      - uses: peter-evans/create-pull-request@v3.10.0
+          py_ver="$(sed -nE 's/^FROM python:([0-9]+\.[0-9]+).*/\1/p' Dockerfile)"
+          test -n "$py_ver"
+          uv pip compile requirements.in \
+            --python-version "$py_ver" \
+            --universal \
+            --no-header \
+            --upgrade-package black \
+            -o requirements.txt
+          version="$(sed -nE 's/^black==([^ ;#]+).*/\1/p' ./requirements.txt)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "message=automatic black update [$version]" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@v8
         id: new_pull_request
         with:
+          base: main
           delete-branch: true
           title: ${{ steps.version.outputs.message }}
           commit-message: ${{ steps.version.outputs.message }}
